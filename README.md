@@ -1,0 +1,7 @@
+# Ešte jeden ťah
+
+Jednoduchý kalendár na dohadovanie hier Civilization s kamarátmi. Bez registrácie: otvoríš odkaz, vyberieš svoje meno a označíš, kedy môžeš (áno / možno / nie).
+
+- Statická stránka bez buildu: `index.html`, `style.css`, `app.js`, čistá logika v `logic.js`
+- Dáta sú v Supabase. Tabuľky nie sú verejné, číta a zapisuje sa len cez funkcie, ktoré vyžadujú tajný kľúč skupiny z odkazu (`#k=…`)
+- Testy: `npm test`

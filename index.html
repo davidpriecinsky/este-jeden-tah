@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ešte jeden ťah</title>
+<meta name="description" content="Kedy si zahráme Civku? Označ, kedy máš čas.">
+<meta property="og:title" content="Ešte jeden ťah">
+<meta property="og:description" content="Kedy si zahráme Civku? Označ, kedy máš čas.">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#d3e0e3" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0d1b22" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 1 29 8.5v15L16 31 3 23.500v-15z' fill='%231d5f99'/%3E%3Cpath d='M12 9.500 22.500 16 12 22.500z' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Marcellus&family=Sofia+Sans+Condensed:wght@500;700&family=Sofia+Sans:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<main id="message" class="fullpage">
+  <h1 id="messageTitle">Ešte jeden ťah</h1>
+  <p id="messageText">Načítavam kalendár…</p>
+</main>
+
+<main id="picker" class="fullpage" hidden>
+  <h1>Kto je na ťahu?</h1>
+  <p id="pickerHint"></p>
+  <div id="tiles" class="tiles"></div>
+  <div class="picker-foot">
+    <button id="manageBtn" class="btn quiet" type="button"></button>
+    <button id="pickerBack" class="btn quiet" type="button">Späť do kalendára</button>
+  </div>
+</main>
+
+<div id="app" hidden>
+  <header class="top">
+    <h1>Ešte jeden ťah</h1>
+    <button id="copyLink" class="btn quiet" type="button" aria-label="Kopírovať odkaz"><span class="wide">Kopírovať odkaz</span><span class="narrow">Odkaz</span></button>
+    <button id="who" class="who" type="button"></button>
+  </header>
+
+  <section class="best" aria-labelledby="bestTitle">
+    <div class="best-head">
+      <h2 id="bestTitle">Kedy môžeme spolu</h2>
+      <label>aspoň
+        <select id="minLen">
+          <option value="1">1 h</option><option value="2">2 h</option><option value="3">3 h</option>
+          <option value="4">4 h</option><option value="6">6 h</option>
+        </select>
+      </label>
+    </div>
+    <div id="cards" class="cards"></div>
+  </section>
+
+  <section class="cal" aria-label="Kalendár">
+    <div class="cal-bar">
+      <div class="nav">
+        <button id="prev" class="btn icon" type="button" aria-label="Skôr">‹</button>
+        <button id="today" class="btn" type="button">Dnes</button>
+        <button id="next" class="btn icon" type="button" aria-label="Neskôr">›</button>
+      </div>
+      <h2 id="range" aria-live="polite"></h2>
+      <p class="legend">
+        <span><i class="key yes">✓</i>áno</span>
+        <span><i class="key maybe">?</i>možno</span>
+        <span><i class="key no">✕</i>nie</span>
+        <span><i class="key">3</i>koľkí môžu naraz</span>
+      </p>
+      <button id="add" class="btn primary" type="button">Pridať čas</button>
+    </div>
+    <div id="scroller" class="scroller" tabindex="-1">
+      <div id="heads" class="heads"></div>
+      <div id="grid" class="grid"></div>
+    </div>
+  </section>
+</div>
+
+<dialog id="editor" aria-labelledby="edTitle">
+  <form method="dialog">
+    <h2 id="edTitle"></h2>
+    <div class="when"><span>Od</span>
+      <select id="fromDay" aria-label="Deň začiatku"></select>
+      <span class="clock"><select id="fromH" aria-label="Hodina začiatku"></select>:<select id="fromM" aria-label="Minúta začiatku"></select></span>
+    </div>
+    <div class="when"><span>Do</span>
+      <select id="toDay" aria-label="Deň konca"></select>
+      <span class="clock"><select id="toH" aria-label="Hodina konca"></select>:<select id="toM" aria-label="Minúta konca"></select></span>
+    </div>
+    <p id="edInfo" class="info" role="status"></p>
+    <div id="answers" class="answers">
+      <button type="button" data-status="yes"><i>✓</i>Áno</button>
+      <button type="button" data-status="maybe"><i>?</i>Možno</button>
+      <button type="button" data-status="no"><i>✕</i>Nie</button>
+    </div>
+    <label id="noteRow" class="note">Poznámka
+      <input id="note" type="text" maxlength="80" autocomplete="off" placeholder="napr. nová mapa, na Discorde">
+    </label>
+    <ul id="others" class="others"></ul>
+    <div class="dialog-foot">
+      <button id="edDelete" class="btn danger" type="button">Vymazať</button>
+      <button class="btn quiet" value="cancel">Zavrieť</button>
+      <button id="planSave" class="btn primary" type="button">Naplánovať hru</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="player" aria-labelledby="plTitle">
+  <form id="playerForm">
+    <h2 id="plTitle"></h2>
+    <label class="note">Meno
+      <input id="plName" type="text" maxlength="20" required autocomplete="off" autocapitalize="words" spellcheck="false">
+    </label>
+    <p id="plInfo" class="info" role="alert"></p>
+    <div class="dialog-foot">
+      <button id="plDelete" class="btn danger" type="button"></button>
+      <button id="plCancel" class="btn quiet" type="button">Zavrieť</button>
+      <button id="plSave" class="btn primary"></button>
+    </div>
+  </form>
+</dialog>
+
+<div id="offline" class="offline" role="status" hidden>Bez spojenia so serverom. Skúšam znova…</div>
+<div id="toast" class="toast" role="status" hidden></div>
+<noscript><p style="padding:2rem">Kalendár potrebuje zapnutý JavaScript.</p></noscript>
+<script type="module" src="app.js"></script>
+</body>
+</html>
