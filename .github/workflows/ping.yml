@@ -1,0 +1,27 @@
+# Bezplatný Supabase projekt sa pri nízkej aktivite počas 7 dní uspí.
+# Tento denný ping databázu párkrát osloví, aby ostala hore.
+# Keď zlyhá, GitHub pošle e-mail. Po 60 dňoch bez zmeny v repozitári GitHub
+# plánované workflow vypne: Actions → Denný ping → Enable workflow.
+name: Denný ping
+on:
+  schedule:
+    - cron: '23 9 * * *'
+  workflow_dispatch:
+permissions: {}
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Osloviť databázu
+        env:
+          URL: https://ywsgvrypttbmgnhcwxwo.supabase.co/rest/v1/rpc/ping
+          KEY: sb_publishable_HY8DnmsYWp0W06hyfO8QYQ_Dwi7xq_4 # verejný kľúč, rovnaký ako v app.js
+        run: |
+          for i in 1 2 3 4 5; do
+            answer=$(curl -sS --fail-with-body --retry 3 --retry-all-errors --max-time 20 \
+              -X POST "$URL" -H "apikey: $KEY" -H 'Content-Type: application/json' -d '{}')
+            echo "ping $i: $answer"
+            [ "$answer" = true ]
+            sleep 2
+          done
