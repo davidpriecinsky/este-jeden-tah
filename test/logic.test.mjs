@@ -33,10 +33,11 @@ test('dotýkajúce sa časy nie sú prekryv', () => {
 
 test('najlepší termín: viac istých ľudí vyhráva, krátke vypadnú', () => {
   const s = [slot('a', 18, 26), slot('b', 19, 26), slot('c', 20, 24), slot('d', 21, 22)];
-  const w = L.bestWindows(s, now, 2 * L.HOUR);
+  const w = L.bestWindows(s, now, 2 * L.HOUR, { perDay: 2 });
   assert.deepEqual([w[0].from, w[0].to, w[0].who.size], [t(20), t(24), 3]);
   assert.deepEqual([w[1].from, w[1].to, w[1].who.size], [t(19), t(26), 2]);
   assert.equal(w.length, 2);
+  assert.equal(L.bestWindows(s, now, 2 * L.HOUR).length, 1); // predvolene jeden na deň
 });
 
 test('dvaja istí pred tromi neistými, stav sa nezlepší čiastočným áno', () => {
@@ -72,4 +73,13 @@ test('iniciály sa pri zhode rozlíšia', () => {
 test('prechod na letný čas nerozbije stĺpec', () => {
   const sat = new Date(2027, 2, 27);
   assert.equal(L.columnMinute(L.at(sat, 27 * 60 + 60), sat), 22 * 60);
+});
+
+test('dnes a zajtra podľa kalendára, aj po polnoci, cez rok a zmenu času', () => {
+  assert.equal(L.dayOffset(fri, t(23, 59)), 0);
+  assert.equal(L.dayOffset(L.addDays(fri, 1), t(0, 5)), 1);
+  assert.equal(L.dayOffset(L.addDays(fri, 1), t(24, 30)), 0);
+  assert.equal(L.dayOffset(new Date(2027, 0, 1), new Date(2026, 11, 31, 22).getTime()), 1);
+  assert.equal(L.dayOffset(new Date(2027, 2, 29), new Date(2027, 2, 28, 1).getTime()), 1);
+  assert.equal(L.dayOffset(new Date(2026, 9, 26), new Date(2026, 9, 25, 1).getTime()), 1);
 });

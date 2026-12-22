@@ -28,6 +28,10 @@ export function monday(day) {
   return addDays(day, -((day.getDay() + 6) % 7));
 }
 
+/** O koľko kalendárnych dní je deň od dneška: 0 = dnes, 1 = zajtra. */
+export const dayOffset = (day, now) =>
+  Math.round((addDays(day, 0) - midnight(now)) / (24 * HOUR)); // zaokrúhlenie kvôli zmene času
+
 /** Poloha okamihu v stĺpci herného dňa, 0–1440 minút. */
 export function columnMinute(ms, day) {
   if (ms <= dayStart(day)) return 0;
@@ -76,9 +80,9 @@ export function overlapBands(slots, from, to) {
 
 /**
  * Najlepšie spoločné termíny. "Áno" váži 1, "možno" 0,5 – istí štyria sú viac než piati neistí.
- * Z jedného herného dňa sa vrátia najviac dva termíny.
+ * Z jedného herného dňa sa vráti len ten najlepší.
  */
-export function bestWindows(slots, now, minLength, { limit = 8, perDay = 2 } = {}) {
+export function bestWindows(slots, now, minLength, { limit = 6, perDay = 1 } = {}) {
   const step = 30 * MINUTE;
   const from = Math.ceil(now / step) * step;
   const to = Math.max(from, ...slots.map((s) => s.to));

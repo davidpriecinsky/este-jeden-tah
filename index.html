@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Marcellus&family=Sofia+Sans+Condensed:wght@500;700&family=Sofia+Sans:wght@400;600;700&display=swap">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
 
@@ -36,44 +36,63 @@
 
 <div id="app" hidden>
   <header class="top">
+    <div id="scene" class="scene"></div>
     <h1>Ešte jeden ťah</h1>
-    <button id="copyLink" class="btn quiet" type="button" aria-label="Kopírovať odkaz"><span class="wide">Kopírovať odkaz</span><span class="narrow">Odkaz</span></button>
+    <nav id="tabs" class="tabs" aria-label="Obrazovky">
+      <button id="tabCal" type="button">Kalendár</button>
+      <button id="tabGames" type="button">Rozohrané<b id="gamesCount"></b></button>
+    </nav>
+    <button id="copyLink" class="btn" type="button" aria-label="Kopírovať odkaz"><span class="wide">Kopírovať odkaz</span><span class="narrow">Odkaz</span></button>
     <button id="who" class="who" type="button"></button>
   </header>
 
-  <section class="best" aria-labelledby="bestTitle">
-    <div class="best-head">
-      <h2 id="bestTitle">Kedy môžeme spolu</h2>
-      <label>aspoň
-        <select id="minLen">
-          <option value="1">1 h</option><option value="2">2 h</option><option value="3">3 h</option>
-          <option value="4">4 h</option><option value="6">6 h</option>
-        </select>
-      </label>
-    </div>
-    <div id="cards" class="cards"></div>
-  </section>
-
-  <section class="cal" aria-label="Kalendár">
-    <div class="cal-bar">
-      <div class="nav">
-        <button id="prev" class="btn icon" type="button" aria-label="Skôr">‹</button>
-        <button id="today" class="btn" type="button">Dnes</button>
-        <button id="next" class="btn icon" type="button" aria-label="Neskôr">›</button>
+  <div id="viewCal" class="view-cal">
+    <section class="best" aria-labelledby="bestTitle">
+      <div class="best-head">
+        <h2 id="bestTitle">Kedy môžeme spolu</h2>
+        <label>aspoň
+          <select id="minLen">
+            <option value="1">1 h</option><option value="2">2 h</option><option value="3">3 h</option>
+            <option value="4">4 h</option><option value="6">6 h</option>
+          </select>
+        </label>
       </div>
-      <h2 id="range" aria-live="polite"></h2>
-      <p class="legend">
-        <span><i class="key yes">✓</i>áno</span>
-        <span><i class="key maybe">?</i>možno</span>
-        <span><i class="key no">✕</i>nie</span>
-        <span><i class="key">3</i>koľkí môžu naraz</span>
-      </p>
-      <button id="add" class="btn primary" type="button">Pridať čas</button>
+      <div id="cards" class="cards"></div>
+    </section>
+
+    <section class="cal" aria-label="Kalendár">
+      <div class="cal-bar">
+        <div class="nav">
+          <button id="prev" class="btn icon" type="button" aria-label="Skôr">‹</button>
+          <button id="today" class="btn" type="button">Dnes</button>
+          <button id="next" class="btn icon" type="button" aria-label="Neskôr">›</button>
+        </div>
+        <h2 id="range" aria-live="polite"></h2>
+        <p class="legend">
+          <span><i class="key yes">✓</i>áno</span>
+          <span><i class="key maybe">?</i>možno</span>
+          <span><i class="key no">✕</i>nie</span>
+        </p>
+        <button id="add" class="btn primary" type="button">Pridať čas</button>
+      </div>
+      <p id="hint" class="hint" hidden></p>
+      <div id="scroller" class="scroller" tabindex="-1">
+        <div id="heads" class="heads"></div>
+        <div id="grid" class="grid"></div>
+      </div>
+    </section>
+  </div>
+
+  <section id="viewGames" class="view-games" aria-labelledby="gamesTitle" hidden>
+    <div class="games-head">
+      <h2 id="gamesTitle">Rozohrané hry</h2>
+      <button id="addSession" class="btn primary" type="button">Pridať hru</button>
     </div>
-    <div id="scroller" class="scroller" tabindex="-1">
-      <div id="heads" class="heads"></div>
-      <div id="grid" class="grid"></div>
-    </div>
+    <div id="sessions" class="sessions"></div>
+    <details id="finished" class="finished">
+      <summary></summary>
+      <div id="finishedList" class="sessions"></div>
+    </details>
   </section>
 </div>
 
@@ -121,9 +140,34 @@
   </form>
 </dialog>
 
+<dialog id="session" aria-labelledby="seTitle">
+  <form id="sessionForm">
+    <h2 id="seTitle"></h2>
+    <div class="pair">
+      <label class="note">Názov hry
+        <input id="seName" type="text" maxlength="40" autocomplete="off" placeholder="napr. Veľká mapa">
+      </label>
+      <label class="note">Verzia modpacku
+        <input id="seModpack" type="text" maxlength="40" autocomplete="off" list="modpacks" placeholder="napr. 1.4.2">
+      </label>
+    </div>
+    <datalist id="modpacks"></datalist>
+    <fieldset>
+      <legend>Hráči a ich stávky</legend>
+      <ul id="sePlayers" class="pick"></ul>
+    </fieldset>
+    <p id="seInfo" class="info bad" role="alert"></p>
+    <div class="dialog-foot">
+      <button id="seDelete" class="btn danger" type="button">Vymazať</button>
+      <button id="seCancel" class="btn quiet" type="button">Zavrieť</button>
+      <button id="seSave" class="btn primary">Uložiť</button>
+    </div>
+  </form>
+</dialog>
+
 <div id="offline" class="offline" role="status" hidden>Bez spojenia so serverom. Skúšam znova…</div>
 <div id="toast" class="toast" role="status" hidden></div>
 <noscript><p style="padding:2rem">Kalendár potrebuje zapnutý JavaScript.</p></noscript>
-<script type="module" src="app.js"></script>
+<script type="module" src="app.js?v=2"></script>
 </body>
 </html>

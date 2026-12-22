@@ -1,4 +1,5 @@
-import * as L from './logic.js';
+import * as L from './logic.js?v=2';
+import * as Art from './art.js?v=2';
 
 const API = 'https://ywsgvrypttbmgnhcwxwo.supabase.co/rest/v1/rpc/';
 const API_KEY = 'sb_publishable_HY8DnmsYWp0W06hyfO8QYQ_Dwi7xq_4'; // verejný kľúč, dáta chráni kľúč skupiny v odkaze
@@ -18,6 +19,8 @@ const ERRORS = {
   too_many_members: 'Do skupiny sa zmestí najviac 12 hráčov.',
   too_many_games: 'Naplánovaných hier je už priveľa. Najprv nejakú zruš.',
   bad_range: 'Tento čas sa nedá uložiť. Rozsah môže mať najviac 31 dní.',
+  too_many_sessions: 'Hier je už priveľa. Najprv nejakú vymaž.',
+  no_session: 'Túto hru medzitým niekto vymazal.',
   no_member: 'Tento hráč už neexistuje. Vyber si iného.',
   network: 'Nepodarilo sa spojiť so serverom. Skús to znova.',
 };
@@ -27,6 +30,12 @@ const pad = (n) => String(n).padStart(2, '0');
 const clock = (ms) => { const d = new Date(ms); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 const shortDay = (d) => `${DAYS_SHORT[d.getDay()]} ${d.getDate()}. ${d.getMonth() + 1}.`;
 const longDay = (d) => `${DAYS[d.getDay()]} ${d.getDate()}. ${MONTHS[d.getMonth()]}`;
+/** "Zajtra, streda 23. decembra" */
+function nearDay(ms) {
+  const d = new Date(ms);
+  const prefix = ['Dnes, ', 'Zajtra, '][L.dayOffset(d, Date.now())] ?? '';
+  return prefix + longDay(d);
+}
 const sameDay = (a, b) => L.midnight(+a).getTime() === L.midnight(+b).getTime();
 
 /** "20:00 – 02:00", pri viacdňovom rozsahu aj s dňom konca */
@@ -56,20 +65,20 @@ const store = {
 /* ---------- stav ---------- */
 
 let key = null;
-let data = null; // { members, slots, games }
+let data = null; // { members, slots, games, sessions }
 let raw = '';
 let me = null;
 let managing = false;
 let picking = false;
+let tab = 'cal'; // 'cal' | 'games'
 let anchor = L.playDay(Date.now());
 let dayCount = 7;
 let selection = null; // { from, to } zvýraznené v kalendári
 let marks = new Map();
+let terrains = new Map();
 let scrolledOnce = false;
 
 const member = (id) => data.members.find((m) => m.id === id);
-/** Ja prvý, ostatní v poradí pridania. */
-const lanes = () => [...data.members].sort((a, b) => (b.id === me) - (a.id === me));
 
 /* ---------- server ---------- */
 
@@ -97,8 +106,9 @@ function accept(body) {
   if (text === raw) return;
   raw = text;
   const ms = (x) => ({ ...x, from: Date.parse(x.from), to: Date.parse(x.to) });
-  data = { members: rest.members, slots: rest.slots.map(ms), games: rest.games.map(ms) };
+  data = { members: rest.members, slots: rest.slots.map(ms), games: rest.games.map(ms), sessions: rest.sessions ?? [], hasSessions: Boolean(rest.sessions) }; // staršia databáza ich nepozná
   marks = L.initials(data.members);
+  terrains = Art.terrainOf(data.members);
   if (me && !member(me)) setMe(null);
   render();
 }
@@ -155,6 +165,9 @@ function render() {
   if (!me || picking) { show('picker'); renderPicker(); return; }
   show('app');
   renderTop();
+  $('viewCal').hidden = tab !== 'cal';
+  $('viewGames').hidden = tab !== 'games';
+  if (tab === 'games') { renderSessions(); return; }
   renderCards();
   renderCalendar();
   if (!scrolledOnce) { scrolledOnce = true; scrollToMinute(L.columnMinute(L.at(anchor, 16 * 60), anchor)); }
@@ -187,9 +200,10 @@ function renderPicker() {
     right = Math.max(right, x + w);
     if (++col >= inRow) { col = 0; row++; }
     const style = { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${tall}px` };
-    if (!m) return h('button', { type: 'button', class: 'tile new', style, onclick: () => openPlayer(null) }, 'Nový hráč');
+    if (!m) return h('button', { type: 'button', class: 'tile new', style, onclick: () => openPlayer(null) }, h('span', { class: 'plus', 'aria-hidden': 'true' }, '+'), 'Nový hráč');
+    style['--tile'] = `var(--t-${terrains.get(m.id)})`;
     return h('button', { type: 'button', class: 'tile', style, onclick: () => (managing ? openPlayer(m) : choose(m.id)) },
-      m.name, managing ? h('small', {}, 'upraviť') : m.id === me ? h('small', {}, 'teraz') : null);
+      Art.icon(terrains.get(m.id)), m.name, managing ? h('small', {}, 'upraviť') : m.id === me ? h('small', {}, 'teraz') : null);
   });
   const lastRow = col === 0 ? row - 1 : row;
   $('tiles').style.width = `${right}px`;
@@ -236,7 +250,7 @@ $('plDelete').addEventListener('click', async () => {
   if (!deleteArmed) {
     deleteArmed = true;
     $('plDelete').textContent = 'Naozaj odstrániť';
-    $('plInfo').textContent = `Zmažú sa aj všetky časy hráča ${editedPlayer.name}.`;
+    $('plInfo').textContent = `Zmažú sa aj všetky časy a stávky hráča ${editedPlayer.name}.`;
     return;
   }
   try {
@@ -261,6 +275,12 @@ function renderTop() {
   const m = member(me);
   $('who').replaceChildren(hex(m, 'me'), h('span', {}, m.name), h('small', {}, 'zmeniť'));
   $('who').setAttribute('aria-label', `Hráč ${m.name}, zmeniť`);
+  $('tabs').hidden = !data.hasSessions;
+  const active = data.sessions.filter((s) => !s.finished).length;
+  $('gamesCount').textContent = active || '';
+  for (const [id, name] of [['tabCal', 'cal'], ['tabGames', 'games']]) {
+    if (tab === name) $(id).setAttribute('aria-current', 'page'); else $(id).removeAttribute('aria-current');
+  }
 }
 
 const minLength = () => Number($('minLen').value) * L.HOUR;
@@ -283,7 +303,7 @@ function renderCards() {
     });
     return h('article', { class: 'card game' },
       h('button', { type: 'button', class: 'go', title: g.note || null, onclick: () => jump(g) },
-        h('span', { class: 'day' }, h('b', {}, `Hráme ${longDay(new Date(g.from))}`)),
+        h('span', { class: 'day' }, h('b', {}, `Hráme: ${nearDay(g.from)}`)),
         h('div', { class: 'time' }, span(g.from, g.to), g.note && h('small', {}, `  ${g.note}`))),
       h('div', { class: 'foot' }, hexRow(g.from, g.to),
         h('div', { class: 'row' },
@@ -292,7 +312,7 @@ function renderCards() {
 
   const best = L.bestWindows(data.slots, now, minLength()).map((w) => h('article', { class: 'card' },
     h('button', { type: 'button', class: 'go', onclick: () => jump(w) },
-      h('span', { class: 'day' }, longDay(new Date(w.from)), h('b', {}, `${w.who.size} z ${data.members.length}`)),
+      h('span', { class: 'day' }, h('span', {}, nearDay(w.from)), h('b', {}, `${w.who.size} z ${data.members.length}`)),
       h('div', { class: 'time' }, span(w.from, w.to), h('small', {}, `  ${L.formatLength(w.to - w.from)}`))),
     h('div', { class: 'foot' }, hexRow(w.from, w.to, w.who),
       h('button', { type: 'button', class: 'btn', onclick: () => openEditor({ mode: 'game', from: w.from, to: w.to }) }, 'Naplánovať'))));
@@ -313,20 +333,16 @@ const viewDays = () => Array.from({ length: dayCount }, (_, i) => L.addDays(view
 const pct = (min) => `${(min / L.DAY_LEN) * 100}%`;
 
 function fitDays() {
-  const n = Math.max(1, data?.members.length ?? 1);
-  const min = Math.max(100, 20 + 34 + 20 * (n - 1));
+  const min = Math.max(112, 24 + 18 * (data?.members.length ?? 1));
   const width = $('scroller').clientWidth || innerWidth;
   return Math.max(1, Math.min(7, Math.floor((width - 42) / min)));
 }
 
-/** Vodorovná poloha dráhy hráča: moja je prvá a širšia. */
-function laneStyle(i, n) {
-  const mine = n > 1 ? 1.7 : 1;
-  const total = mine + n - 1;
-  const start = i === 0 ? 0 : (mine + i - 1) / total;
-  const size = (i === 0 ? mine : 1) / total;
-  return { left: `calc(var(--band) + (100% - var(--band) - 1px) * ${start})`, width: `calc((100% - var(--band) - 1px) * ${size} - 2px)` };
-}
+/** Vodorovná poloha dráhy: v každom dni majú miesto len tí, čo v ňom niečo označili. */
+const laneStyle = (i, n) => ({
+  left: `calc(var(--band) + (100% - var(--band) - 2px) * ${i / n})`,
+  width: `calc((100% - var(--band) - 2px) / ${n} - 2px)`,
+});
 
 /** Časti rozsahu v jednotlivých stĺpcoch: [index dňa, začiatok v min, koniec v min] */
 function pieces(from, to, days) {
@@ -338,7 +354,6 @@ function renderCalendar() {
   if (drag) return; // počas ťahania neprekresľujeme, dorobí sa po pustení
   dayCount = fitDays();
   const days = viewDays();
-  const order = lanes();
   const now = Date.now();
   const focused = document.activeElement?.dataset?.slot;
   document.documentElement.style.setProperty('--days', dayCount);
@@ -348,13 +363,23 @@ function renderCalendar() {
     ? `${a.getDate()}. – ${b.getDate()}. ${MONTHS[b.getMonth()]} ${b.getFullYear()}`
     : `${a.getDate()}. ${MONTHS[a.getMonth()]} – ${b.getDate()}. ${MONTHS[b.getMonth()]} ${b.getFullYear()}`;
 
-  $('heads').replaceChildren(h('div'), ...days.map((day) => h('div', { class: `head${sameDay(day, L.playDay(now)) ? ' today' : ''}` },
-    h('button', { type: 'button', title: 'Označiť celý deň', 'aria-label': `Označiť celý deň, ${longDay(day)}`, onclick: () => openEditor({ mode: 'slot', from: L.dayStart(day), to: L.dayEnd(day) }) },
-      h('b', {}, DAYS_SHORT[day.getDay()]), ` ${day.getDate()}. ${day.getMonth() + 1}.`),
-    ...order.map((m, i) => h('span', { class: 'lane', style: laneStyle(i, order.length) }, hex(m, m.id === me ? 'me' : '', m.name))))));
+  $('heads').replaceChildren(h('div'), ...days.map((day) => {
+    const tag = ['DNES', 'ZAJTRA'][L.dayOffset(day, now)];
+    const weekend = day.getDay() % 6 === 0;
+    return h('div', { class: `head${tag ? ` ${tag.toLowerCase()}` : ''}${weekend ? ' weekend' : ''}` },
+      h('button', { type: 'button', title: 'Označiť celý deň', 'aria-label': `${tag ? `${tag}, ` : ''}${longDay(day)}, označiť celý deň`, onclick: () => openEditor({ mode: 'slot', from: L.dayStart(day), to: L.dayEnd(day) }) },
+        h('span', { class: 'weekday' }, DAYS[day.getDay()]),
+        h('span', { class: 'date' }, `${day.getDate()}. ${day.getMonth() + 1}.`),
+        tag && h('span', { class: 'tag' }, tag)));
+  }));
+
+  const waiting = !data.slots.some((s) => s.member === me && s.to > now);
+  $('hint').hidden = !waiting;
+  if (waiting) $('hint').textContent = 'Zatiaľ nemáš označený žiadny čas. Potiahni myšou cez hodiny v kalendári, na mobile na ne ťukni.';
 
   const hours = h('div', { class: 'hours', 'aria-hidden': 'true' }, ...Array.from({ length: 24 }, (_, i) =>
-    h('span', { style: { top: pct(i * 60) } }, `${pad((i + 6) % 24)}:00`)));
+    h('span', { style: { top: pct(i * 60) } }, `${pad((i + 6) % 24)}:00`)),
+  h('div', { class: 'sky-at', style: { top: pct(6.5 * 60) } }, Art.sun()), h('div', { class: 'sky-at', style: { top: pct(18.5 * 60) } }, Art.moon()));
 
   const cols = days.map((day, di) => {
     const col = h('div', { class: 'col', 'data-day': di });
@@ -363,31 +388,39 @@ function renderCalendar() {
       const top = L.columnMinute(band.from, day); const end = L.columnMinute(band.to, day);
       const share = data.members.length > 2 ? (band.count - 1) / (data.members.length - 1) : 1;
       col.append(h('div', { class: `band${share > 0.6 ? ' strong' : ''}`, title: `Naraz môžu ${band.count}`,
-        style: { top: pct(top), height: pct(end - top), '--mix': `${Math.round(25 + 75 * share)}%` } }, String(band.count)));
+        style: { top: pct(top), height: pct(end - top), '--mix': `${Math.round(25 + 75 * share)}%` } }, h('b', {}, String(band.count)), end - top >= 90 && h('span', {}, band.count < 5 ? 'môžu' : 'môže')));
     }
     if (now > L.dayStart(day)) col.append(h('div', { class: 'past', style: { height: pct(L.columnMinute(now, day)) } }));
     if (now > L.dayStart(day) && now < L.dayEnd(day)) col.append(h('div', { class: 'now', style: { top: pct(L.columnMinute(now, day)) } }));
     return col;
   });
 
-  for (const s of data.slots) {
-    const lane = order.findIndex((m) => m.id === s.member);
-    const mine = s.member === me;
-    for (const [i, top, end] of pieces(s.from, s.to, days)) {
-      const label = `${order[lane].name}: ${STATUS[s.status].label.toLowerCase()}, ${shortDay(new Date(s.from))} ${span(s.from, s.to)}`;
+  days.forEach((day, di) => {
+    const here = data.slots.filter((s) => s.to > L.dayStart(day) && s.from < L.dayEnd(day));
+    const order = data.members.filter((m) => here.some((s) => s.member === m.id)).sort((x, y) => (y.id === me) - (x.id === me));
+    for (const s of here) {
+      const mine = s.member === me;
+      const who = member(s.member);
+      const lane = order.indexOf(who);
+      const top = L.columnMinute(s.from, day); const end = L.columnMinute(s.to, day);
+      const label = `${who.name}: ${STATUS[s.status].label.toLowerCase()}, ${shortDay(new Date(s.from))} ${span(s.from, s.to)}`;
       const props = {
-        class: `slot ${s.status}`, title: label,
-        style: { ...laneStyle(lane, order.length), top: pct(top), height: `calc(${pct(end - top)} - 1px)` },
+        class: `slot ${s.status}${mine ? ' mine' : ''}`, title: label,
+        style: { ...laneStyle(lane, Math.max(2, order.length)), top: pct(top), height: `calc(${pct(end - top)} - 2px)` },
       };
-      const roomy = end - top >= 90;
-      cols[i].append(mine
-        ? h('button', { ...props, type: 'button', 'aria-label': `${label}. Upraviť`, 'data-slot': s.id, onclick: () => openEditor({ mode: 'slot', from: s.from, to: s.to, slot: s }) },
-          roomy && s.from >= L.dayStart(days[i]) ? h('small', {}, clock(s.from)) : null,
-          end - top >= 30 ? h('i', {}, STATUS[s.status].sign) : null,
-          roomy && s.to <= L.dayEnd(days[i]) ? h('small', {}, clock(s.to)) : null)
-        : h('div', props, end - top >= 30 ? h('i', {}, STATUS[s.status].sign) : null));
+      const tall = end - top >= 90;
+      const inside = [
+        end - top >= 30 && h('span', { class: 'label' },
+          h('b', {}, h('span', { class: 'full' }, mine ? 'Ty' : who.name), h('span', { class: 'short' }, mine ? 'Ty' : marks.get(who.id))),
+          end - top >= 60 && h('i', {}, STATUS[s.status].sign)),
+        tall && s.from >= L.dayStart(day) && h('small', {}, `od ${clock(s.from)}`),
+        tall && s.to <= L.dayEnd(day) && h('small', { class: 'end' }, `do ${clock(s.to)}`),
+      ];
+      cols[di].append(mine
+        ? h('button', { ...props, type: 'button', 'aria-label': `${label}. Upraviť`, 'data-slot': s.id, onclick: () => openEditor({ mode: 'slot', from: s.from, to: s.to, slot: s }) }, ...inside)
+        : h('div', props, ...inside));
     }
-  }
+  });
   for (const g of data.games) {
     for (const [i, top, end] of pieces(g.from, g.to, days)) {
       cols[i].append(h('div', { class: 'planned', style: { top: pct(top), height: pct(end - top) } }, h('b', {}, `Hráme ${clock(g.from)}`)));
@@ -432,6 +465,118 @@ $('prev').addEventListener('click', () => move(-1));
 $('next').addEventListener('click', () => move(1));
 $('today').addEventListener('click', () => { anchor = L.playDay(Date.now()); renderCalendar(); });
 $('minLen').addEventListener('change', () => { store.set('minLen', $('minLen').value); renderCards(); });
+
+function openTab(name) { tab = name; render(); }
+$('tabCal').addEventListener('click', () => openTab('cal'));
+$('tabGames').addEventListener('click', () => openTab('games'));
+
+/* ---------- rozohrané hry ---------- */
+
+const sessionName = (s) => {
+  const d = new Date(s.created);
+  return s.name || `Hra z ${d.getDate()}. ${d.getMonth() + 1}.`;
+};
+
+function sessionCard(s) {
+  const created = new Date(s.created);
+  const toggle = h('button', { type: 'button', class: 'btn' }, s.finished ? 'Znova rozohrať' : 'Dohrané');
+  toggle.addEventListener('click', async () => {
+    toggle.disabled = true;
+    try {
+      await write('finish_session', { p_session: s.id, p_finished: !s.finished });
+      if (!s.finished) toast('Hra je medzi dohranými.');
+    } catch (e) { toggle.disabled = false; toast(ERRORS[e.message]); }
+  });
+  return h('article', { class: `session${s.finished ? ' done' : ''}` },
+    h('div', { class: 'session-head' }, Art.miniMap(s.id),
+      h('div', {}, h('h3', {}, sessionName(s)),
+        h('p', {}, 'Modpack ', s.modpack ? h('b', {}, s.modpack) : 'neuvedený'),
+        h('p', {}, `Od ${created.getDate()}. ${created.getMonth() + 1}. ${created.getFullYear()}`))),
+    s.players.length
+      ? h('table', {},
+        h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Hráč'), h('th', { scope: 'col' }, 'Stávka'))),
+        h('tbody', {}, ...s.players.map((p) => h('tr', {},
+          h('th', { scope: 'row' }, h('span', { class: 'person' }, hex(member(p.member), p.member === me ? 'me' : ''), h('span', {}, member(p.member).name))),
+          h('td', { class: p.stake ? null : 'nothing' }, p.stake || 'bez stávky')))))
+      : h('p', { class: 'nothing' }, 'V hre zatiaľ nikto nie je.'),
+    h('div', { class: 'session-foot' }, toggle, h('button', { type: 'button', class: 'btn', onclick: () => openSession(s) }, 'Upraviť')));
+}
+
+function renderSessions() {
+  const active = data.sessions.filter((s) => !s.finished);
+  const done = data.sessions.filter((s) => s.finished);
+  $('sessions').replaceChildren(...(active.length ? active.map(sessionCard) : [h('div', { class: 'empty tall' }, Art.bigTile('sea'),
+    h('p', {}, 'Nemáte rozohranú žiadnu hru. Keď nejakú začnete, zapíš sem hráčov, verziu modpacku a kto o čo hrá.'))]));
+  $('finished').hidden = !done.length;
+  $('finished').querySelector('summary').textContent = `Dohrané hry (${done.length})`;
+  $('finishedList').replaceChildren(...done.map(sessionCard));
+}
+
+let editedSession = null;
+let sessionArmed = false;
+
+function openSession(s) {
+  editedSession = s;
+  sessionArmed = false;
+  const known = [...new Set(data.sessions.map((x) => x.modpack).filter(Boolean))];
+  $('seTitle').textContent = s ? 'Upraviť hru' : 'Nová rozohraná hra';
+  $('seName').value = s?.name ?? '';
+  $('seModpack').value = s ? s.modpack : known[0] ?? ''; // nová hra zvyčajne beží na poslednej verzii
+  $('modpacks').replaceChildren(...known.map((v) => h('option', { value: v })));
+  $('seInfo').textContent = '';
+  $('seDelete').hidden = !s;
+  $('seDelete').textContent = 'Vymazať';
+  $('sePlayers').replaceChildren(...data.members.map((m) => {
+    const p = s?.players.find((x) => x.member === m.id);
+    const box = h('input', { type: 'checkbox', 'aria-label': `${m.name} hrá` });
+    const stake = h('input', { type: 'text', maxlength: '60', autocomplete: 'off', placeholder: 'stávka', 'aria-label': `Stávka hráča ${m.name}` });
+    box.checked = s ? Boolean(p) : m.id === me;
+    stake.value = p?.stake ?? '';
+    stake.addEventListener('input', () => { if (stake.value.trim()) box.checked = true; });
+    return h('li', { 'data-member': m.id }, h('label', {}, box, hex(m, m.id === me ? 'me' : ''), h('span', {}, m.name)), stake);
+  }));
+  $('session').showModal();
+}
+
+$('addSession').addEventListener('click', () => openSession(null));
+$('seCancel').addEventListener('click', () => $('session').close());
+
+$('sessionForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const old = new Map((editedSession?.players ?? []).map((p) => [p.member, p.stake]));
+  const rows = [...$('sePlayers').children].map((li) => {
+    const [box, stake] = li.querySelectorAll('input');
+    return { member: li.dataset.member, on: box.checked, stake: stake.value.trim() };
+  });
+  if (!rows.some((r) => r.on)) { $('seInfo').textContent = 'Vyber aspoň jedného hráča.'; return; }
+  const text = (id, before) => { const v = $(id).value.trim(); return editedSession && v === before ? null : v; };
+  $('seSave').disabled = true;
+  try {
+    // Posielame len zmeny, aby si dvaja ľudia naraz neprepísali stávky.
+    await write('save_session', {
+      p_session: editedSession?.id ?? null,
+      p_name: text('seName', editedSession?.name),
+      p_modpack: text('seModpack', editedSession?.modpack),
+      p_players: rows.filter((r) => r.on && old.get(r.member) !== r.stake).map(({ member: id, stake }) => ({ member: id, stake })),
+      p_remove: rows.filter((r) => !r.on && old.has(r.member)).map((r) => r.member),
+    });
+    $('session').close();
+  } catch (err) { $('seInfo').textContent = ERRORS[err.message]; } finally { $('seSave').disabled = false; }
+});
+
+$('seDelete').addEventListener('click', async () => {
+  if (!sessionArmed) {
+    sessionArmed = true;
+    $('seDelete').textContent = 'Naozaj vymazať';
+    $('seInfo').textContent = 'Hra aj so stávkami sa vymaže natrvalo.';
+    return;
+  }
+  try {
+    await write('delete_session', { p_session: editedSession.id });
+    $('session').close();
+    toast('Hra je vymazaná.');
+  } catch (err) { $('seInfo').textContent = ERRORS[err.message]; }
+});
 
 /* ---------- označovanie v kalendári ---------- */
 
@@ -624,7 +769,7 @@ $('editor').querySelector('form').addEventListener('submit', (e) => {
   if (edit.mode === 'game') $('planSave').click();
 });
 $('editor').addEventListener('close', () => { selection = null; drawSelection(); });
-for (const d of [$('editor'), $('player')]) {
+for (const d of [$('editor'), $('player'), $('session')]) {
   d.addEventListener('mousedown', (e) => { if (e.target === d && !inside(d, e)) d.close(); });
 }
 function inside(el, e) {
@@ -663,17 +808,18 @@ function start() {
 }
 
 $('minLen').value = store.get('minLen') ?? '2';
+$('scene').append(Art.scene());
 let lastWidth = innerWidth;
 addEventListener('resize', () => {
   if (!data || innerWidth === lastWidth) return;
   lastWidth = innerWidth;
-  if (!$('picker').hidden) renderPicker(); else renderCalendar();
+  if (!$('picker').hidden) renderPicker(); else if (tab === 'cal') renderCalendar();
 });
 addEventListener('hashchange', start);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
 addEventListener('online', refresh);
 setInterval(() => { if (!document.hidden) refresh(); }, POLL_MS);
 setInterval(() => { // posun čiary "teraz" a starých termínov
-  if (data && !$('app').hidden && !document.hidden && !$('editor').open && !drag) { renderCards(); renderCalendar(); }
+  if (data && !$('app').hidden && tab === 'cal' && !document.hidden && !$('editor').open && !drag) { renderCards(); renderCalendar(); }
 }, 60_000);
 start();
