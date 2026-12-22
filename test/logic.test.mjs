@@ -83,3 +83,14 @@ test('dnes a zajtra podľa kalendára, aj po polnoci, cez rok a zmenu času', ()
   assert.equal(L.dayOffset(new Date(2027, 2, 29), new Date(2027, 2, 28, 1).getTime()), 1);
   assert.equal(L.dayOffset(new Date(2026, 9, 26), new Date(2026, 9, 25, 1).getTime()), 1);
 });
+
+test('podfarbenie dňa: koľkí môžu naraz a aká sýta je zelená', () => {
+  const s = [slot('a', 18, 22), slot('b', 20, 23, 'maybe'), slot('c', 21, 24, 'no'), slot('d', 10, 12)];
+  assert.equal(L.peak(s, L.dayStart(fri), L.dayEnd(fri)), 2);
+  assert.equal(L.peak(s, t(22), L.dayEnd(fri)), 1); // zvyšok dňa
+  assert.equal(L.peak(s, t(23), L.dayEnd(fri)), 0); // "nie" sa neráta
+  assert.equal(L.peak(s, t(23), t(22)), 0); // deň už skončil
+  assert.equal(L.peak([slot('a', 18, 20), slot('b', 20, 22)], L.dayStart(fri), L.dayEnd(fri)), 1); // nestretnú sa
+  assert.deepEqual([2, 3, 4, 5].map((n) => L.greenness(n, 5)), [0, 1 / 3, 2 / 3, 1]);
+  assert.equal(L.greenness(2, 2), 1);
+});

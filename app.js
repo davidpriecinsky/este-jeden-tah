@@ -1,5 +1,5 @@
-import * as L from './logic.js?v=2';
-import * as Art from './art.js?v=2';
+import * as L from './logic.js?v=3';
+import * as Art from './art.js?v=3';
 
 const API = 'https://ywsgvrypttbmgnhcwxwo.supabase.co/rest/v1/rpc/';
 const API_KEY = 'sb_publishable_HY8DnmsYWp0W06hyfO8QYQ_Dwi7xq_4'; // verejný kľúč, dáta chráni kľúč skupiny v odkaze
@@ -363,11 +363,19 @@ function renderCalendar() {
     ? `${a.getDate()}. – ${b.getDate()}. ${MONTHS[b.getMonth()]} ${b.getFullYear()}`
     : `${a.getDate()}. ${MONTHS[a.getMonth()]} – ${b.getDate()}. ${MONTHS[b.getMonth()]} ${b.getFullYear()}`;
 
-  $('heads').replaceChildren(h('div'), ...days.map((day) => {
+  // Podfarbenie dňa podľa toho, koľkí ešte môžu naraz: jeden = žltá, viac = čoraz zelenšia.
+  const tints = days.map((day) => {
+    const count = L.peak(data.slots, Math.max(now, L.dayStart(day)), L.dayEnd(day));
+    if (!count) return { cls: '', text: '' };
+    if (count === 1) return { cls: ' can-one', text: 'zatiaľ môže jeden hráč' };
+    return { cls: ' can-more', text: `naraz ${count < 5 ? 'môžu' : 'môže'} ${count}`, style: { '--green': L.greenness(count, data.members.length).toFixed(2) } };
+  });
+
+  $('heads').replaceChildren(h('div'), ...days.map((day, di) => {
     const tag = ['DNES', 'ZAJTRA'][L.dayOffset(day, now)];
     const weekend = day.getDay() % 6 === 0;
-    return h('div', { class: `head${tag ? ` ${tag.toLowerCase()}` : ''}${weekend ? ' weekend' : ''}` },
-      h('button', { type: 'button', title: 'Označiť celý deň', 'aria-label': `${tag ? `${tag}, ` : ''}${longDay(day)}, označiť celý deň`, onclick: () => openEditor({ mode: 'slot', from: L.dayStart(day), to: L.dayEnd(day) }) },
+    return h('div', { class: `head${tag ? ` ${tag.toLowerCase()}` : ''}${weekend ? ' weekend' : ''}${tints[di].cls}`, style: tints[di].style },
+      h('button', { type: 'button', title: ['Označiť celý deň', tints[di].text].filter(Boolean).join(' · '), 'aria-label': [tag, longDay(day), tints[di].text, 'označiť celý deň'].filter(Boolean).join(', '), onclick: () => openEditor({ mode: 'slot', from: L.dayStart(day), to: L.dayEnd(day) }) },
         h('span', { class: 'weekday' }, DAYS[day.getDay()]),
         h('span', { class: 'date' }, `${day.getDate()}. ${day.getMonth() + 1}.`),
         tag && h('span', { class: 'tag' }, tag)));
@@ -382,7 +390,7 @@ function renderCalendar() {
   h('div', { class: 'sky-at', style: { top: pct(6.5 * 60) } }, Art.sun()), h('div', { class: 'sky-at', style: { top: pct(18.5 * 60) } }, Art.moon()));
 
   const cols = days.map((day, di) => {
-    const col = h('div', { class: 'col', 'data-day': di });
+    const col = h('div', { class: `col${tints[di].cls}`, style: tints[di].style, 'data-day': di });
     col.append(h('div', { class: 'midnight' }, h('span', {}, shortDay(L.addDays(day, 1)))));
     for (const band of L.overlapBands(data.slots, L.dayStart(day), L.dayEnd(day))) {
       const top = L.columnMinute(band.from, day); const end = L.columnMinute(band.to, day);

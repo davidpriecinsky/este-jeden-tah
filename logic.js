@@ -78,6 +78,14 @@ export function overlapBands(slots, from, to) {
   return out;
 }
 
+/** Najviac ľudí, ktorí môžu v danom rozsahu naraz (áno aj možno). */
+export const peak = (slots, from, to) =>
+  (to > from ? Math.max(0, ...segments(slots, from, to).map((s) => s.who.size)) : 0);
+
+/** Sýtosť zelenej 0–1: dvaja = 0, celá skupina = 1. */
+export const greenness = (count, members) =>
+  (members <= 2 ? 1 : Math.min(1, (count - 2) / (members - 2)));
+
 /**
  * Najlepšie spoločné termíny. "Áno" váži 1, "možno" 0,5 – istí štyria sú viac než piati neistí.
  * Z jedného herného dňa sa vráti len ten najlepší.

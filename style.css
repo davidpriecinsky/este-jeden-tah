@@ -222,15 +222,22 @@ option { background: var(--land); color: var(--ink); }
 .head button {
   position: relative; width: 100%; min-height: 54px; padding: 5px 8px; text-align: left; display: block;
 }
-.head button:hover { background: var(--line-2); }
+.head button:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); }
 .head .weekday { display: block; font: 500 .9375rem/1.2 var(--tight); color: var(--ink-2); }
 .head .date { font: 400 1.3125rem/1.2 var(--display); white-space: nowrap; }
 .head .tag {
   position: absolute; right: 6px; top: 6px; padding: 1px 5px; border-radius: 4px;
-  font: 700 .75rem/1.35 var(--tight); border: 1.5px solid var(--accent); color: var(--accent);
+  font: 700 .75rem/1.35 var(--tight); border: 1.5px solid var(--accent); color: var(--accent); background: var(--land);
 }
 .head.dnes .tag { background: var(--accent); color: var(--on-accent); }
 .head.dnes { box-shadow: inset 0 -3px var(--accent); }
+
+/* deň, kedy niekto môže: žltá = zatiaľ jeden, zelená = viacerí naraz (--green 0–1) */
+.can-one { --tint: var(--maybe); --tint-col: 13%; --tint-head: 34%; }
+.can-more { --tint: var(--yes); --tint-col: calc(10% + 22% * var(--green)); --tint-head: calc(22% + 38% * var(--green)); }
+.head.can-one, .head.can-more { background: color-mix(in srgb, var(--tint) var(--tint-head), var(--land)); }
+.col.can-one, .col.can-more { background-color: color-mix(in srgb, var(--tint) var(--tint-col), var(--land)); }
+.can-one .weekday, .can-more .weekday { color: var(--ink); }
 
 .grid { height: calc(var(--hour) * 24); position: relative; }
 .hours { position: relative; font: 500 .8125rem/1 var(--tight); color: var(--ink-2); }
